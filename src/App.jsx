@@ -56,8 +56,10 @@ function load() {
   } catch { return null; }
 }
 
+/* 保存できたかを返す。プライベートブラウズや容量超過では setItem が例外を投げる。
+   黙って捨てると、記録できているつもりのまま閉じて消えるので、画面で知らせる（§12.9） */
 function save(data) {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { /* 容量超過等は無視 */ }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); return true; } catch { return false; }
 }
 
 /* ---------------- 部品 ---------------- */
@@ -1069,10 +1071,11 @@ export default function App() {
   const [grades, setGrades] = useState(() => loadRoster());
   const [seqFor, setSeqFor] = useState("batted");   // その関与順が打球のものか走者のものか
   const fileRef = useRef(null);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   /* 1操作ごとに自動保存。試合中に閉じても消えない */
   useEffect(() => {
-    if (setup) save({ setup, events, savedAt: new Date().toISOString() });
+    if (setup) setSaveFailed(!save({ setup, events, savedAt: new Date().toISOString() }));
   }, [setup, events]);
 
   const state = useMemo(() => (setup ? deriveState(events, setup) : null), [events, setup]);
@@ -1509,6 +1512,13 @@ export default function App() {
       )}
       {showSheetPaper && (
         <ScoreSheet setup={setup} events={events} grades={grades} onClose={() => setShowSheetPaper(false)} />
+      )}
+
+      {saveFailed && (
+        <div className="no-print" role="alert"
+          style={{ background: C.red, color: "#fff", padding: "8px 16px", fontSize: 13, fontWeight: 700 }}>
+          この端末に保存できていません。閉じると記録が消えます。プライベートブラウズを解除するか、こまめに「書き出す」で残してください。
+        </div>
       )}
 
       {/* 計測ヘッダ */}
