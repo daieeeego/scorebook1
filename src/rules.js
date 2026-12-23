@@ -368,6 +368,9 @@ export const initialState = (setup) => ({
   lobCount: {},            // playerId -> 残塁の回数
   plateAppearances: {},
   log: [],
+  /* 訂正（FR-36）のあと、盤面と合わなくなって反映できなかった記録。
+     黙って捨てると訂正の副作用に気づけないため、画面で知らせる（§12.9） */
+  issues: [],
   seq: 0,
   setup,
 });
@@ -385,6 +388,7 @@ const cl = (s) => ({
   lobCount: { ...s.lobCount },
   plateAppearances: { ...s.plateAppearances },
   log: [...s.log],
+  issues: [...(s.issues || [])],
 });
 
 /* ---------------- 内部ヘルパ ---------------- */
@@ -600,7 +604,20 @@ function applySub(s, sub) {
 
 /* ---------------- 畳み込み本体 ---------------- */
 
+/** 訂正したイベントから出た記録の行には印を付ける。紙の二重線の代わり */
 export function applyEvent(prev, e) {
+  const s = applyEventCore(prev, e);
+  if (e._amended) {
+    for (let i = prev.log.length; i < s.log.length; i++) s.log[i] = { ...s.log[i], amended: true };
+  }
+  return s;
+}
+
+function issue(s, src, text) {
+  s.issues.push({ src, inning: s.inning, isTop: s.isTop, text });
+}
+
+function applyEventCore(prev, e) {
   const s = cl(prev);
   s.seq = prev.seq + 1;
 
@@ -657,7 +674,11 @@ export function applyEvent(prev, e) {
     }
 
     const runner = s.bases[e.from];
-    if (runner == null) return s;
+    if (runner == null) {
+      /* ライブの入力では起きない。過去の打席を訂正して、その塁から走者が消えた場合に起きる */
+      issue(s, src, `${s.inning}回${s.isTop ? "表" : "裏"} ${e.reason}：${BASE[e.from]}に走者がいないため反映していません`);
+      return s;
+    }
     const rtag = `${s.inning}回${s.isTop ? "表" : "裏"} #${uniformOf(runner)}`;
 
     /* ボークは規約上「ランナー1塁進塁」。選んだ走者だけでなく全員が進む */
@@ -699,7 +720,24 @@ export function applyEvent(prev, e) {
     if (e.moves) {
       const seq = fieldersOf(e);
       const fText = fieldersNotation(seq);
+      /* 訂正で前の盤面が変わると、記録したときの行き先と塁上の走者が食い違う。
+         行き先の無い走者はその塁に残し、走者のいない塁の行き先は捨てて、どちらも知らせる */
+      const before = [...s.bases];
+      const named = new Set(e.moves.filter((m) => m.from >= 0).map((m) => m.from));
+      const ghost = [...named].filter((i) => before[i] == null);
+      const unnamed = [0, 1, 2].filter((i) => before[i] != null && !named.has(i));
       const { scored, out } = applyMoves(s, e.moves, num);
+      const lost = [];
+      for (const i of unnamed) {
+        if (s.bases[i] == null) s.bases[i] = before[i];
+        else lost.push(before[i]);
+      }
+      if (ghost.length || unnamed.length) {
+        const parts = [];
+        if (unnamed.length) parts.push(`${unnamed.map((i) => `${BASE[i]}ランナー #${uniformOf(before[i])}`).join("・")}の行き先が記録にありません${lost.length ? `（${lost.map((x) => `#${uniformOf(x)}`).join("・")}は塁が埋まっていたため外しました）` : "（その塁に残しました）"}`);
+        if (ghost.length) parts.push(`${ghost.map((i) => BASE[i]).join("・")}に走者がいません`);
+        issue(s, src, `${t} ${r}：${parts.join("。")}`);
+      }
       const outNote = out.length ? ` ${out.map((x) => `#${uniformOf(x)}`).join("・")}アウト` : "";
       const bText = e.batted ? ` ${e.batted}` : "";
       const zoneNote = e.zone == null ? "" : `（${where}${fText && fText !== zoneNotation(e.zone, e.zone2) ? ` ${fText}` : ""}${bText}）`;
@@ -830,19 +868,41 @@ export function applyEvent(prev, e) {
    過去のイベントは書き換えない（§6.1）。確定は追記イベントとして持ち、
    畳み込みの前に「保留」を確定内容へ差し替えた列を作って再生する */
 
+/* ---------------- 途中の打席の訂正（FR-36） ----------------
+   確定と同じく追記イベントで持つ（§5.2 案A）。
+   { t:"amend", target, event }  対象の打席結果を event に差し替える
+   { t:"amend", target, void:true } 対象の記録を再生から外す（訂正で成立しなくなった走者のプレーなど）
+   同じ対象に確定・訂正が複数あれば、あとに追記したものが勝つ */
+
+const FIX_TYPES = new Set(["resolve", "amend"]);
+
 export function resolvedEvents(events) {
   const fix = new Map();
   events.forEach((e) => {
-    if (e.t === "resolve" && e.target >= 0 && e.target < events.length) fix.set(e.target, e);
+    if (!FIX_TYPES.has(e.t) || !(e.target >= 0 && e.target < events.length)) return;
+    if (FIX_TYPES.has(events[e.target].t)) return;          // 確定や訂正そのものは対象にしない
+    if (e.t === "amend" && !e.void && !(e.event && events[e.target].t === "inplay")) return;
+    fix.set(e.target, e);
   });
   const out = [];
   events.forEach((e, i) => {
-    if (e.t === "resolve") return;
+    if (FIX_TYPES.has(e.t)) return;
     const r = fix.get(i);
-    if (r) out.push({ ...e, result: r.result, answer: r.answer, _src: i, _resolved: true });
-    else out.push({ ...e, _src: i });
+    if (!r) out.push({ ...e, _src: i });
+    else if (r.t === "resolve") out.push({ ...e, result: r.result, answer: r.answer, _src: i, _resolved: true });
+    else if (r.void) return;
+    else out.push({ ...r.event, t: "inplay", _src: i, _amended: true });
   });
   return out;
+}
+
+/** その記録を訂正できるか。打席結果だけが対象（交代・投球・走者のプレーは対象外） */
+export const canAmend = (events, index) =>
+  index != null && index >= 0 && index < events.length && events[index].t === "inplay";
+
+/** 訂正画面の初期値に使う、いま効いている打席結果（確定・訂正を反映したもの） */
+export function effectiveEvent(events, index) {
+  return resolvedEvents(events).find((e) => e._src === index) || null;
 }
 
 export const deriveState = (events, setup) =>
@@ -986,7 +1046,9 @@ export function runnerQuestionFor(state, from, reason) {
 
 /** 保留を確定するときは、その打席の時点の盤面で質問し直す */
 export function stateBefore(events, setup, index) {
-  return resolvedEvents(events.slice(0, index)).reduce(applyEvent, initialState(setup));
+  /* events を index で切ると、あとから追記した確定・訂正のうち index より前を
+     対象にしたものまで落ちる。再生用の列を作ってから、元の位置で切る */
+  return resolvedEvents(events).filter((e) => e._src < index).reduce(applyEvent, initialState(setup));
 }
 
 /* ---------------- 集計（FR-19 / FR-21） ---------------- */
