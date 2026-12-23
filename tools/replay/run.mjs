@@ -4,7 +4,7 @@ import { buildGame } from "./dsl.mjs";
 import { deriveState, sheetSummary, uniformOf, halfKey } from "../../src/rules.js";
 
 const files = process.argv.slice(2);
-const list = files.length ? files : ["games/2026-11-29.mjs", "games/2026-11-28.mjs", "games/2026-11-23.mjs"];
+const list = files.length ? files : ["games/2026-11-14.mjs", "games/2026-11-15.mjs", "games/2026-11-22a.mjs", "games/2026-11-22b.mjs", "games/2026-11-23.mjs", "games/2026-11-28.mjs", "games/2026-11-29.mjs"];
 let bad = 0;
 
 for (const f of list) {
