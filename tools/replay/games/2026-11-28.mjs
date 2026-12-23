@@ -1,0 +1,133 @@
+/* 2026-11-28 第3回戦（伊勢崎ソフトボール球場） 尾島ビガーズ 10 - 9 韮川レッズ。
+   紙: 尾島の攻撃（1枚目）、韮川の攻撃（2枚目）。
+   6回表は打者一巡し、4番・5番の2打席目は「7」の列（6に書き直し）に書かれている。 */
+const H = (z, b = "ゴロ", x = {}) => ({ r: "安打", z, b, ...x });
+const G = (z, x = {}) => ({ r: "ゴロアウト", z, ...x });
+const FL = (z, x = {}) => ({ r: "フライアウト", z, ...x });
+const steal = (from, x = {}) => ({ from, reason: "盗塁", ...x });
+
+export default {
+  title: "11/28 尾島ビガーズ 10-9 韮川レッズ",
+  date: "2026-11-28", venue: "伊勢崎ソフトボール球場",
+  teamName: { away: "尾島ビガーズ", home: "韮川レッズ" },
+  lineup: {
+    away: [[10, 6], [25, 9], [32, 2], [31, 5], [33, 1], [21, 3], [22, 7], [14, 8], [20, 4]],
+    home: [[1, 2], [2, 1], [3, 4], [10, 3], [8, 8], [5, 5], [7, 7], [4, 9], [6, 6]],
+  },
+  paper: {
+    line: { away: [2, 0, 0, 0, 0, 8], home: [1, 0, 3, 2, 0, 3] },
+    pitchers: { "home#2": 53, "home#6": 61, "home#3": 19, "away#33": 58, "away#31": 70, "away#10": 7 },
+    inningPitches: { away: [22, 20, 8, 14, 23, 46], home: [15, 11, 32, 33, 12, 32] },
+    lob: { "1表": 1, "2表": 1, "3表": 0, "4表": 0, "5表": 2, "6表": 0, "1裏": 2, "2裏": 0, "3裏": 3, "4裏": 2, "5裏": 1, "6裏": 1 },
+  },
+  halves: [
+    { inning: 1, top: true, items: [
+      { o: 1, p: 5, res: FL(4), outs: 1 },
+      { o: 2, p: 2, res: { r: "死球" }, outs: 1 },
+      { o: 3, p: 4, at: [[1, steal(0)]], res: { r: "二塁打", z: 7, b: "ゴロ" }, outs: 1 },
+      { o: 4, p: 3, at: [[2, steal(1)]], res: H(7), outs: 1 },
+      { o: 5, p: 2, res: FL(9), outs: 2 },
+      { o: 6, p: 6, at: [[4, steal(0)]], res: G(1), outs: 3 },
+    ] },
+    { inning: 1, top: false, items: [
+      { o: 1, p: 1, res: { r: "ゴロエラー", z: 5 }, outs: 0 },
+      { o: 2, p: 2, res: { r: "野手選択", z: 5, f: [5, 4], mv: [[0, 1], [-1, 0]] }, outs: 0, label: "5FC（オールセーフ）" },
+      { o: 3, p: 3, res: { r: "ファールフライ", z: 5 }, outs: 1 },
+      { o: 4, p: 2, res: H(7, "ゴロ", { mv: [[1, 3]] }), outs: 1 },
+      { o: 5, p: 4, res: "BB", outs: 1 },
+      { o: 6, p: 3, res: G(6, { f: [6, 2, 3], mv: [[2, -1]] }), outs: 3, label: "6-2-3 の併殺（三塁走者は本塁で TO）" },
+    ] },
+    { inning: 2, top: true, items: [
+      { o: 7, p: 4, res: G(3, { touch: "A" }), outs: 1 },
+      { o: 8, p: 6, res: { r: "ゴロエラー", z: 6 }, outs: 1 },
+      { o: 9, p: 3, res: "SO", outs: 2 },
+      { o: 1, p: 7, at: [[1, { from: 0, reason: "暴投" }]], res: FL(1), outs: 3 },
+    ] },
+    { inning: 2, top: false, items: [
+      { o: 7, p: 5, res: G(1), outs: 1 },
+      { o: 8, p: 2, res: FL(7), outs: 2 },
+      { o: 9, p: 4, res: "SO", outs: 3 },
+    ] },
+    { inning: 3, top: true, items: [
+      { o: 2, p: 5, res: FL(4), outs: 1 },
+      { o: 3, p: 2, res: FL(2), outs: 2 },
+      { o: 4, p: 1, res: G(5), outs: 3 },
+    ] },
+    { inning: 3, top: false, items: [
+      { o: 1, p: 4, res: "BB", outs: 0 },
+      { o: 2, p: 1, res: H(8, "ゴロ", { mv: [[0, 2]] }), outs: 0 },
+      { o: 3, p: 4, at: [[1, steal(2)], [1, steal(0)]], res: "BB", outs: 0, label: "1球目に重盗（三塁走者が本盗）" },
+      { o: 4, p: 6, res: { r: "死球" }, outs: 0 },
+      { o: 5, p: 4, res: "SO", outs: 1 },
+      { o: 6, p: 4, at: [[3, { from: 2, reason: "盗塁失敗", out: true, fielders: [2] }], [3, steal(1)], [3, steal(0)]], res: H(8), outs: 2,
+        label: "2TO: 三塁走者が本塁でタッチアウト、他の走者は進塁" },
+      { o: 7, p: 4, at: [[2, steal(0)], [2, { from: 2, reason: "けん制の悪送球", fielders: [2, 4], errorAt: 0, errorKind: "T" }]], res: "BB", outs: 2,
+        label: "2-4ET: 盗塁の時の捕手の高投で三塁走者生還。走者の理由に「盗塁時の悪送球」が無いので けん制の悪送球 で代用" },
+      { o: 8, p: 3, res: H(7), outs: 2 },
+      { o: 9, p: 2, res: G(5), outs: 3 },
+    ] },
+    { inning: 4, top: true, items: [
+      { sub: { side: "home", kind: "守備位置変更", moves: [{ order: 2, position: 5 }, { order: 9, position: 1 }, { order: 6, position: 9 }, { order: 8, position: 6 }] } },
+      { o: 5, p: 4, res: FL(9), outs: 1 },
+      { o: 6, p: 5, res: "K", outs: 2 },
+      { o: 7, p: 5, res: "SO", outs: 3 },
+    ] },
+    { inning: 4, top: false, items: [
+      { sub: { side: "away", kind: "守備位置変更", moves: [{ order: 4, position: 1 }, { order: 5, position: 5 }] } },
+      { sub: { side: "away", order: 7, kind: "守備交代", num: 12, position: 7 } },
+      { o: 1, p: 6, res: "BB", outs: 0 },
+      { o: 2, p: 5, at: [[2, steal(0)]], res: { r: "死球" }, outs: 0 },
+      { o: 3, p: 5, res: H(7, "ゴロ", { mv: [[1, 3]] }), outs: 0 },
+      { o: 4, p: 5, res: H(7), outs: 0 },
+      { o: 5, p: 4, res: { r: "ゴロエラー", z: 1, f: [1, 3], e: 1 }, outs: 0 },
+      { o: 6, p: 4, res: G(6, { f: [6, 2, 3], mv: [[2, -1], [1, 2], [0, 0]] }), outs: 2 },
+      { o: 7, p: 4, res: { r: "ファールフライ", z: 3 }, outs: 3 },
+    ] },
+    { inning: 5, top: true, items: [
+      { o: 8, p: 4, res: "BB", outs: 0 },
+      { o: 9, p: 4, res: { r: "3バント失敗" }, outs: 1 },
+      { o: 1, p: 4, res: G(1, { mv: [[0, 1]] }), outs: 2 },
+      { o: 2, p: 7, at: [[6, steal(1)]], res: "BB", outs: 2 },
+      { o: 3, p: 4, at: [[2, steal(0)]], res: FL(9), outs: 3 },
+    ] },
+    { inning: 5, top: false, items: [
+      { sub: { side: "away", order: 6, kind: "守備交代", num: 23, position: 3 } },
+      { sub: { side: "away", order: 9, kind: "守備交代", num: 11, position: 4 } },
+      { o: 8, p: 2, res: G(3, { touch: "A" }), outs: 1 },
+      { o: 9, p: 4, res: FL(9), outs: 2 },
+      { o: 1, p: 4, res: { r: "ゴロエラー", z: 4 }, outs: 2 },
+      { o: 2, p: 2, at: [[1, steal(0)]], res: G(6), outs: 3 },
+    ] },
+    { inning: 6, top: true, items: [
+      { o: 4, p: 3, res: { r: "バントヒット", z: 6, f: [6, 3] }, outs: 0, label: "紙は「△6-3」にも見えるが打者は出塁しアウトも付かない" },
+      { o: 5, p: 4, res: { r: "振り逃げ", mv: [[0, 2]] }, outs: 0, label: "振り逃げ＋1-3E で一塁走者が三塁へ" },
+      { o: 6, p: 4, at: [[2, steal(0)]], res: G(1, { f: [1, 3], mv: [[2, 3], [1, 2]] }), outs: 1, label: "1-3 の間に三塁走者生還（紙は走者側に 1-3-2）" },
+      { o: 7, p: 3, res: { r: "死球" }, outs: 1 },
+      { o: 8, p: 5, at: [[1, steal(0)]], res: "BB", outs: 1 },
+      { sub: { side: "away", order: 9, kind: "代打", num: 16 } },
+      { o: 9, p: 5, res: "BB", outs: 1 },
+      { sub: { side: "home", kind: "守備位置変更", moves: [{ order: 2, position: 1 }, { order: 9, position: 6 }, { order: 8, position: 4 }, { order: 3, position: 5 }] } },
+      { o: 1, p: 3, res: { r: "死球" }, outs: 1 },
+      { sub: { side: "home", kind: "守備位置変更", moves: [{ order: 3, position: 1 }, { order: 2, position: 5 }] } },
+      { o: 2, p: 4, res: H(6, "ゴロ", { f: [6] }), outs: 1, label: "ショート内野安打。紙は三塁走者側に 6-2E（本塁への送球エラー）" },
+      { o: 3, p: 5, res: { r: "二塁打", z: 8, b: "ゴロ", mv: [[0, 2]] }, outs: 1 },
+      { o: 4, p: 5, res: { r: "犠牲バント", z: 5, mv: [[1, 3]] }, outs: 2, label: "△5-3 で三塁・二塁の走者が生還" },
+      { o: 5, p: 5, res: G(4), outs: 3 },
+    ] },
+    { inning: 6, top: false, items: [
+      { sub: { side: "away", kind: "守備位置変更", moves: [{ order: 2, position: 7 }, { order: 7, position: 8 }, { order: 8, position: 4 }, { order: 9, position: 9 }] } },
+      { o: 3, p: 9, res: "BB", outs: 0 },
+      { o: 4, p: 4, res: { r: "二塁打", z: 7, b: "フライ", mv: [[0, 2]] }, outs: 0 },
+      { o: 5, p: 4, res: "BB", outs: 0 },
+      { o: 6, p: 4, res: { r: "ライナーアウト", z: 5, touch: "C", mv: [[2, -1], [1, 3], [0, 2]] }, outs: 2,
+        label: "サードライナー→三塁を踏んで併殺、二塁への悪送球（5E-4）で二塁走者生還" },
+      { sub: { side: "home", order: 7, kind: "代打", num: 17 } },
+      { o: 7, p: 4, res: "BB", outs: 2 },
+      { sub: { side: "home", order: 7, kind: "代走", num: 14, base: 0 } },
+      { sub: { side: "away", kind: "守備位置変更", moves: [{ order: 1, position: 1 }, { order: 4, position: 6 }] } },
+      { sub: { side: "home", order: 8, kind: "代打", num: 12 } },
+      { o: 8, p: 3, res: { r: "二塁打", z: 9, b: "フライ", mv: [[0, 3]] }, outs: 2 },
+      { o: 9, p: 4, res: "SO", outs: 3 },
+    ] },
+  ],
+};

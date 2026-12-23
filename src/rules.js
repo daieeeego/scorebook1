@@ -855,8 +855,11 @@ function applyEventCore(prev, e) {
       return s;
     }
     if (r === "保留") {
-      s.bases[0] = num;
-      push(s, `${t} ⚠ 保留（${where}）${e.note ? " — " + e.note : ""}`, { src, pending: true });
+      /* 画面の「あとで決める」は行き先を聞かずに記録する。打者を一塁に置くとき、
+         一塁の走者を上書きすると確定までその走者が盤面から消えるため、
+         詰まっている走者だけ押し出す（確定すれば確定内容で再生し直す） */
+      const scored = forcePush(s, num);
+      push(s, `${t} ⚠ 保留（${where}）${e.note ? " — " + e.note : ""}${runsNote(scored)}`, { src, pending: true });
       nextBatter(s);
       return s;
     }
@@ -955,8 +958,7 @@ export function defaultMoves(s, result) {
     on.forEach((i) => mv.push({ from: i, to: Math.min(i + 1, 3) }));
     mv.push({ from: -1, to: 0 }); return mv;
   }
-  if (result === "保留") { hold(); mv.push({ from: -1, to: 0 }); return mv; }
-  if (PUSH_LIKE.has(result)) {
+  if (PUSH_LIKE.has(result) || result === "保留") {
     let j = 0;
     while (j <= 2 && b[j] != null) { mv.push({ from: j, to: j + 1 }); j++; }
     for (let i = j; i <= 2; i++) if (b[i] != null) mv.push({ from: i, to: i });
@@ -1442,13 +1444,19 @@ export function sheetSummary(events, setup) {
       const runs = after.score[side] - before.score[side];
       I(side, at).run += runs;
       if (pid0) P(pid0).runs += runs;
-      for (const n of nums.slice(0, runs)) {
+      /* 走者1人のプレー（本盗・暴投・捕逸など）はログが「#N 暴投で生還」の形で上の拾い方に掛からない。
+         動いた走者がそのまま得点した選手 */
+      const single = e.t === "runner" && e.from !== "all" && e.reason !== "ボーク" ? before.bases[e.from] : null;
+      if (single) B(single).run += 1;
+      else for (const n of nums.slice(0, runs)) {
         const who = before.lineup[side]
           .flatMap((slot) => slot.entries)
           .find((x) => uniformOf(x.playerId) === n);
         if (who) B(who.playerId).run += 1;
       }
       if (e.t === "inplay" && !NO_RBI.has(e.result) && bid) B(bid).rbi += runs;
+      /* 投球で点が入るのは満塁の四球（押し出し）だけ。押し出しは打点になる */
+      if (e.t === "pitch" && bid) B(bid).rbi += runs;
     }
 
     if (e.t === "pitch" && bid) {
