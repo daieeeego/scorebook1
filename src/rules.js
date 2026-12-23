@@ -7,6 +7,8 @@
    LineupSlot { order, entries[] } へ拡張している。
 ------------------------------------------------------------------ */
 
+import { notationOf, NOTATIONS, LEGACY_NOTATION, scoreMark } from "./notation.js";
+
 /* 守備位置の呼び名。記法規約 §3 のカタカナ表記を使う。
    漢字1文字（投・捕・一…）は野球経験の浅い記録者に読み取りづらいため、
    現場で使われている呼び名に合わせる（§12.3） */
@@ -262,13 +264,17 @@ export const BASE_TAGS = [
 ];
 
 /** 守備の関与順を記法規約 §3 の形に組み立てる。
-    `6-3` / `5E-3`（サードのエラーから一塁へ） / `6ET-3`（悪送球・高投） / `3A`（ベース踏） */
-export function fieldersNotation(seq) {
+    `6-3` / `5E-3`（サードのエラーから一塁へ） / `6ET-3`（悪送球・高投） / `3A`（ベース踏）
+    notation を渡すと、悪送球の添え字と塁の記号をその記法に変える（FR-53）。
+    渡さなければ例1のまま（記録の行など、記法を選ぶ前から出している文字） */
+export function fieldersNotation(seq, notation = NOTATIONS[LEGACY_NOTATION]) {
   if (!seq || !seq.f || !seq.f.length) return "";
+  const ek = (k) => (k ? (notation.errorKind[k] != null ? notation.errorKind[k] : k) : "");
   const line = seq.f
-    .map((n, i) => (i === seq.errorAt ? `${n}E${seq.kind || ""}` : String(n)))
+    .map((n, i) => (i === seq.errorAt ? `${n}E${ek(seq.kind)}` : String(n)))
     .join("-");
-  return line + (seq.base || "");
+  const base = seq.base ? (notation.baseTag[seq.base] != null ? notation.baseTag[seq.base] : seq.base) : "";
+  return line + base;
 }
 
 /* エラーの種類 → 記法規約 §6 の添え字 */
@@ -1096,20 +1102,7 @@ export const deriveStats = (events, setup) => statsFrom(deriveState(events, setu
    投球結果・打者結果・走者の動き・アウトカウント・得点が入る。
    イベント列から、そのマスの中身を組み立てる（記法規約 §1） */
 
-const PITCH_MARK = { "ボール": "●", "見逃し": "○", "空振り": "×", "ファール": "―", "ストライク": "○", "ファウル": "―" };
-const OUT_MARK = ["", "I", "II", "III"];
-const RUNNER_MARK = {
-  "打球で進塁": "→", "盗塁": "S", "暴投": "WP", "捕逸": "PS", "けん制の悪送球": "けん制E",
-  "盗塁失敗": "TO", "けん制でアウト": "けん制TO", "ボーク": "BK", "タッチアウト": "TO",
-  "守備妨害": "IP", "走塁妨害": "OB", "フォースアウト": "FO",
-};
-const RESULT_MARK = {
-  "本塁打": "HR", "ランニングホームラン": "R.H", "バントヒット": "B", "テキサスヒット": "T",
-  "野手選択": "FC", "犠牲フライ": "△", "犠牲バント": "△", "ファールフライ": "F",
-  "インフィールドフライ": "FF", "トリプルプレー": "TP", "3バント失敗": "K³",
-  "死球": "DB", "敬遠四球": "B'", "振り逃げ": "Ϗ", "打撃妨害": "IF", "走塁妨害": "OB",
-  "保留": "⚠",
-};
+/* 記号はプロファイル（src/notation.js）が持つ。ここでは名称から引くだけにする（FR-53） */
 
 const GROUND = new Set(["ゴロアウト", "ゴロエラー", "犠牲バント", "野手選択", "悪送球（高投）", "悪送球（低投）"]);
 const FLY = new Set(["フライアウト", "フライエラー", "犠牲フライ", "ファールフライ", "インフィールドフライ"]);
@@ -1125,24 +1118,23 @@ export function battedKind(result, batted) {
   return "";
 }
 
-/** 1マスぶんの記号を作る */
-function resultMark(e) {
-  const seq = fieldersNotation(fieldersOf(e)) || zoneNotation(e.zone, e.zone2);
-  const pre = RESULT_MARK[e.result] || "";
+/** 1マスぶんの記号を作る。記号は選んだ記法（FR-53）から引く */
+function resultMark(e, nt) {
+  const seq = fieldersNotation(fieldersOf(e), nt) || zoneNotation(e.zone, e.zone2);
+  const pre = nt.result[e.result] || "";
   if (e.zone == null) return pre || e.result;
-  if (e.result === "二塁打") return `${seq} 2B`;
-  if (e.result === "三塁打") return `${seq} 3B`;
+  if (e.result === "二塁打" || e.result === "三塁打") return `${seq} ${nt.extraBase[e.result]}`;
   if (HR_LIKE.has(e.result)) return `${pre} ${seq}`;
   if (e.result === "ファールフライ") return `${seq}${pre}`;          // `3F`（記法規約 §5）
   if (pre && (e.result === "犠牲フライ" || e.result === "犠牲バント")) return `${pre}${seq}`;
   if (pre) return `${pre} ${seq}`;
-  if (ERROR_LIKE.has(e.result)) return seq;              // 5E-3 などは既に E を含む
-  if (HIT_LIKE.has(e.result)) return seq;
-  return seq;
+  return seq;                                            // 5E-3 などは既に E を含む
 }
 
-/** 打順 × イニングのマス目を組み立てる。印刷と照合に使う */
+/** 打順 × イニングのマス目を組み立てる。印刷と照合に使う。
+    記号は setup.notation の記法で書く（FR-53。無ければ例1 = この仕組みより前の試合） */
 export function scoreSheet(events, setup) {
+  const nt = notationOf(setup);
   const list = resolvedEvents(events);
   let s = initialState(setup);
   const cells = new Map();                                  // "side|order|inning|lap" -> マス
@@ -1175,11 +1167,11 @@ export function scoreSheet(events, setup) {
       nth += 1;
       const c = cellFor(before, side, order);
       c.num = uniformOf(bid);
-      c.pitches.push(PITCH_MARK[e.r] || e.r);
+      c.pitches.push(nt.pitch[e.r] || e.r);
     } else if (e.t === "inplay") {
       const c = cellFor(before, side, order);
       c.num = uniformOf(bid);
-      c.result = resultMark(e);
+      c.result = resultMark(e, nt);
       c.kind = battedKind(e.result, e.batted);
       if (e.note) c.result += `[${e.note}]`;
     } else if (e.t === "runner") {
@@ -1193,8 +1185,8 @@ export function scoreSheet(events, setup) {
         for (const [, c] of [...cells].reverse()) if (c.num === uniformOf(rid) && c.side === side) { target = c; break; }
         /* 打球で進んだ場合、紙は理由を書かず守備の記号だけを残す（`9E (2)`）。
            走者の記録には「何番バッターの時か」を必ず添える（記法規約 §7） */
-        const via = fieldersNotation(fieldersOf(e));
-        const mark = via && e.reason === "打球で進塁" ? "" : (RUNNER_MARK[e.reason] || e.reason);
+        const via = fieldersNotation(fieldersOf(e), nt);
+        const mark = via && e.reason === "打球で進塁" ? "" : (nt.runner[e.reason] || e.reason);
         const at = PITCH_NTH.has(e.reason) && nth > 0 ? String(nth) : "";
         const seat = moved.bases.indexOf(rid);
         /* 0,1,2 = 塁 / 3 = 生還 / -1 = アウト */
@@ -1212,10 +1204,10 @@ export function scoreSheet(events, setup) {
       /* その投球が生んだ最初の行を見る。3アウト目だと後ろに残塁の行が足される */
       const line = after.log[before.log.length].text;
       const c = cellFor(before, side, order);
-      if (line.includes("四球")) c.result = "H";
-      else if (line.includes("K 見逃し三振")) c.result = "K";
-      else if (line.includes("SO 空振り三振")) c.result = "SO";
-      else if (line.includes("三振")) c.result = "K";
+      if (line.includes("四球")) c.result = nt.plate["四球"];
+      else if (line.includes("K 見逃し三振")) c.result = nt.plate["見逃し三振"];
+      else if (line.includes("SO 空振り三振")) c.result = nt.plate["空振り三振"];
+      else if (line.includes("三振")) c.result = nt.plate["三振"];
     }
 
     /* アウトカウントは、アウトになった選手のマスへ記す。走者が刺された
@@ -1243,7 +1235,7 @@ export function scoreSheet(events, setup) {
       };
       victims.slice(0, outsNow - before.outs).forEach((v, i) => {
         const c = cellOf(v);
-        c.outs = OUT_MARK[Math.min(before.outs + i + 1, 3)] || c.outs;
+        c.outs = nt.outs[Math.min(before.outs + i + 1, 3)] || c.outs;
       });
     }
     if (after.score[side] > before.score[side]) {
@@ -1266,7 +1258,10 @@ export function scoreSheet(events, setup) {
     s = after;
   });
 
-  return { cells, laps, maxInning: Math.max(maxInning, s.inning), state: s };
+  /* 得点の記号。例1は何番バッターの時かを丸数字（④）、標準は ○（記法規約 §7／記法_標準.md） */
+  for (const [, c] of cells) if (c.scored) c.scoreMark = scoreMark(nt, c.scoredBy);
+
+  return { cells, laps, maxInning: Math.max(maxInning, s.inning), state: s, notation: nt };
 }
 
 /* ---------------- 保存データの移行 ---------------- */

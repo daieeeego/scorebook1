@@ -12,6 +12,7 @@ import {
   batKey, batterNum, batterOrder, activeEntry, activeEntries,
   pitcherId, uniformOf, validateSub, inferSubKind, pid,
 } from "./rules.js";
+import { NOTATION_LIST, DEFAULT_NOTATION, notationOf, pitchLegend } from "./notation.js";
 
 const C = {
   paper: "#E9ECF0", card: "#FFFFFF", ink: "#15273D", sub: "#5E6D80",
@@ -35,11 +36,21 @@ function loadRoster() {
 function saveRoster(g) {
   try { localStorage.setItem(ROSTER_KEY, JSON.stringify(g)); } catch { /* 容量超過等は無視 */ }
 }
+/* スコアブックの書き方（FR-53）。チームで毎回同じものを使うので、
+   最後に選んだものを次の「新しい試合」の初期値にする。試合の保存とは別のキー */
+const NOTATION_KEY = "scorebook.notation.v1";
+function loadNotationPref() {
+  try { return localStorage.getItem(NOTATION_KEY) || DEFAULT_NOTATION; } catch { return DEFAULT_NOTATION; }
+}
+function saveNotationPref(id) {
+  try { localStorage.setItem(NOTATION_KEY, id); } catch { /* 容量超過等は無視 */ }
+}
 
 const defaultSetup = () => ({
   date: new Date().toISOString().slice(0, 10),
   venue: "",
   ownSide: "home",                                 // 自チームが先攻か後攻か
+  notation: loadNotationPref(),                    // スコアブックの書き方（FR-53）
   teamName: { away: "相手チーム", home: "自チーム" },
   lineup: {
     away: toSlots("away", [1, 2, 3, 4, 5, 6, 7, 8, 9]),
@@ -258,6 +269,29 @@ function Setup({ initial, onStart, locked }) {
 
       <label style={{ fontSize: 12, color: C.sub }}>球場</label>
       <input value={s.venue} placeholder="任意" onChange={(e) => setS({ ...s, venue: e.target.value })} style={{ ...fieldStyle, marginBottom: 16 }} />
+
+      {/* 書き方は印刷の記号を変えるだけで、記録の中身は変わらない。試合中でも切り替えられる */}
+      <label style={{ fontSize: 12, color: C.sub }}>スコアブックの書き方</label>
+      <div style={{ display: "grid", gap: 6, marginBottom: 4 }}>
+        {NOTATION_LIST.map((n) => {
+          const on = notationOf(s).id === n.id;
+          return (
+            <button key={n.id}
+              onClick={() => { setS({ ...s, notation: n.id }); saveNotationPref(n.id); }}
+              style={{
+                minHeight: 56, borderRadius: 8, textAlign: "left", padding: "8px 12px",
+                background: on ? C.ink : C.card, color: on ? "#fff" : C.ink,
+                border: `2px solid ${on ? C.ink : C.line}`,
+              }}>
+              <div style={{ fontSize: 15, fontWeight: 700 }}>{n.label}</div>
+              <div style={{ fontSize: 11, color: on ? "#ddd" : C.sub, marginTop: 2 }}>{n.note}</div>
+            </button>
+          );
+        })}
+      </div>
+      <p style={{ fontSize: 11, color: C.dim, marginBottom: 16 }}>
+        スコアブックに書く記号だけが変わります。記録の中身は変わらないので、試合中や試合後でも切り替えられます
+      </p>
 
       <label style={{ fontSize: 12, color: C.sub }}>自チームは</label>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 4 }}>
@@ -732,8 +766,6 @@ const vert = {
 };
 const HDR1 = 44, HDR2 = 26;   // 見出し2段。縦書き3文字が入る高さ
 const n0 = (v) => (v ? String(v) : "");
-/* 得点は「何番バッターの時か」を丸数字で書く（記法規約 §7 の ④） */
-const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 /* 走者の記録を置く場所。進んだ塁に対応するダイヤの辺のそばへ置く */
 const RUNNER_SPOTS = [
   { k: "b2", has: (to) => to === 1 || to === -1, at: { right: 0, top: 0 }, align: "right" },      // 二塁へ／アウト
@@ -780,7 +812,7 @@ function PaperCell({ c, w = IW }) {
         {c && c.scored && (
           /* 得点はダイヤの中央。アウトカウントと同じ場所（記法規約 §1） */
           <div style={{ position: "absolute", left: 9, top: SLOT / 2 - 12, width: w - 10, textAlign: "center", fontSize: 9, fontWeight: 700 }}>
-            {c.scoredBy ? CIRCLED[c.scoredBy - 1] : "●"}
+            {c.scoreMark}
           </div>
         )}
       </div>
@@ -1039,7 +1071,7 @@ function ScoreSheet({ setup, events, grades = {}, onClose }) {
           1試合かつ1日70球（4年生以下60球）で、学年を登録した自チームの投手にだけ出ます。
           <br />
           成美堂スポーツ出版「野球スコアブック 保存版」（補充用紙 9107）の様式。A4横・1ページ1チーム。
-          左の細い列が投球（●ボール ○見逃し ×空振り ―ファール）。数字の下線がゴロ、上線がフライ・ライナー。
+          記号は「{notationOf(setup).label}」の書き方。左の細い列が投球（{pitchLegend(notationOf(setup))}）。数字の下線がゴロ、上線がフライ・ライナー。
           <br />
           氏名・打方・監督名・勝負・セーブ・自責点は記録していないため空欄です。
         </div>
