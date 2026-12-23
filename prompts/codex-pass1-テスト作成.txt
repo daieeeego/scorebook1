@@ -22,6 +22,15 @@ test/rules.spec.js を作れ。
   pendingPlays(state) -> 未確定の保留プレー
   migrate(saved) -> {setup, events, migrated} | null
   toSlots(side, nums, positions) / pid(side, num) / uniformOf(playerId)
+  scoreSheet(events, setup) -> {cells, laps, maxInning, state, notation}
+                                             // 打順×イニングのマス。記号は setup.notation の記法（FR-53）
+  （src/notation.js）
+  resolveNotation(spec) / notationOf(setup) -> プロファイル
+                                             // spec = "standard" | "example1" | {base, label?, overrides} | 無し(=例1)
+  scoreMark(profile, order) -> 得点の記号     // 例1は打順の丸数字、標準は ○
+  根拠: 要件定義/記法_標準.md（標準と例1の対応表）、要件定義/記法規約.md（例1）
+
+  setup.notation = "standard" | "example1" | {base, label?, overrides}   // 無ければ例1（FR-53 より前の試合）
 
   state = {
     inning, isTop, outs, bases:[一塁,二塁,三塁], balls, strikes,
