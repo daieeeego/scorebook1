@@ -6,6 +6,7 @@ import {
   RESULT_GROUPS, DETAIL_GROUPS, DETAIL_KEYS, NO_BALL_GROUPS, NO_BALL_KEYS, RESOLVABLE,
   swapSides, ownSideOf, oppSideOf, HHMM, scoreSheet,
   deriveState, questionFor, runnerQuestionFor, stateBefore, statsFrom, migrate, toSlots,
+  canAmend, effectiveEvent,
   sheetSummary, inningsPitched, sideOf,
   defaultMoves, moveOptions, validateMoves, defaultFielders, fieldersNotation, fieldersOf,
   batKey, batterNum, batterOrder, activeEntry, activeEntries,
@@ -1078,7 +1079,14 @@ export default function App() {
     if (setup) setSaveFailed(!save({ setup, events, savedAt: new Date().toISOString() }));
   }, [setup, events]);
 
-  const state = useMemo(() => (setup ? deriveState(events, setup) : null), [events, setup]);
+  /* 途中の打席を訂正しているあいだ（FR-36）。入力の流れはふだんの打席と同じで、
+     盤面だけをその打席の直前に戻して使う。決定すると訂正イベントを追記する */
+  const [amend, setAmend] = useState(null);         // { target, label }
+  const liveState = useMemo(() => (setup ? deriveState(events, setup) : null), [events, setup]);
+  const state = useMemo(
+    () => (setup && amend ? stateBefore(events, setup, amend.target) : liveState),
+    [events, setup, amend, liveState],
+  );
 
   const importJson = (file) => {
     const reader = new FileReader();
@@ -1113,13 +1121,15 @@ export default function App() {
     );
   }
 
-  const tap = () => { setTaps((t) => t + 1); setTapsThis((t) => t + 1); };
+  /* 訂正は試合中の1プレーの入力ではないので、タップ数（SC-04）に数えない */
+  const tap = () => { if (amend) return; setTaps((t) => t + 1); setTapsThis((t) => t + 1); };
 
   const stampStart = () => {
     if (!setup.startedAt) setSetup((s0) => ({ ...s0, startedAt: new Date().toISOString() }));
   };
 
   const commitAll = (evs) => {
+    if (amend) { commitAmend(evs); return; }
     stampStart();
     setEvents((e) => [...e, ...evs]);
     setPlays((p) => p + 1);
@@ -1133,6 +1143,35 @@ export default function App() {
     setSeqFor("batted");
   };
   const commit = (ev) => commitAll([ev]);
+
+  /* 訂正の決定。打席結果を1つ組み直したものを、対象の位置への差し替えとして追記する。
+     過去のイベントは書き換えない（§6.1） */
+  const commitAmend = (evs) => {
+    const ev = evs.find((x) => x.t === "inplay");
+    if (ev) {
+      const { t, ...rest } = ev;
+      setEvents((e) => [...e, { t: "amend", target: amend.target, event: rest }]);
+      setNotice(`${amend.label} を訂正しました。この打席より後の記録は計算し直しています。`);
+    }
+    endAmend();
+  };
+
+  const startAmend = (src, label) => {
+    setRewindTo(null);
+    setAmend({ target: src, label });
+    setDraft(null); setQuestion(null); setNote(""); setMovesErr("");
+    setSeq(null); setSeqFor("batted");
+    setMode("amend");
+  };
+
+  const endAmend = () => {
+    setAmend(null);
+    setMode("pitch"); setDraft(null); setQuestion(null); setNote(""); setMovesErr("");
+    setSeq(null); setSeqFor("batted");
+  };
+
+  /* 訂正で成立しなくなった走者のプレーを、再生から外す */
+  const voidEvent = (src) => commitBench({ t: "amend", target: src, void: true });
 
   /* 走者のイベントは、投球と同時に起きたものなら1球を先に置く。
      3アウト目が走者のアウトの場合、球を後ろに付けると次の回に入ってしまう */
@@ -1319,6 +1358,8 @@ export default function App() {
   };
 
   const backTarget = () => {
+    if (amend && mode === "amend") return "訂正をやめる";
+    if (amend && (mode === "zone" || mode === "no-ball")) return "打球かどうかの選択に戻る";
     switch (mode) {
       case "zone": return "「打った」を取り消す";
       case "no-ball": return "「打球以外」を取り消す";
@@ -1343,6 +1384,7 @@ export default function App() {
         const last = events[events.length - 1];
         if (last.t === "sub") return last.kind === "守備位置変更" ? "直前の守備位置変更を取り消す" : `直前の${last.kind}を取り消す`;
         if (last.t === "resolve") return "保留の確定を取り消す";
+        if (last.t === "amend") return last.void ? "記録を外したのを取り消す" : "直前の訂正を取り消す";
         if (last.t === "pitch") return "直前の投球を取り消す";
         if (last.t === "runner") {
           if (last.fielders) return "送球先の選択に戻る";
@@ -1359,6 +1401,10 @@ export default function App() {
   };
 
   const undo = () => {
+    if (amend) {
+      if (mode === "amend") { endAmend(); return; }
+      if (mode === "zone" || mode === "no-ball") { setDraft(null); setMode("amend"); return; }
+    }
     if (mode !== "pitch") {
       tap();
       if (mode === "zone") setMode("pitch");
@@ -1396,7 +1442,7 @@ export default function App() {
     setTapsThis(0);
 
     /* 交代と保留の確定はプレー数に数えていないため、戻すときも減らさない */
-    if (last.t !== "sub" && last.t !== "resolve") setPlays((p) => Math.max(0, p - 1));
+    if (last.t !== "sub" && last.t !== "resolve" && last.t !== "amend") setPlays((p) => Math.max(0, p - 1));
 
     /* 打席結果は3つの選択を1イベントにまとめているため、
        削除で終わらせず直前の選択画面まで戻す（§12.5） */
@@ -1491,6 +1537,12 @@ export default function App() {
     localStorage.removeItem(SAVE_KEY);
   };
 
+  /* 訂正の対象の、いまの記録の行（訂正済みならその内容） */
+  const amendCurrent = amend
+    ? ((liveState.log.find((l) => l.src === amend.target && l.kind === "play") || {}).text || amend.label)
+    : null;
+  const issues = liveState.issues || [];
+
   const bk = batKey(state);
   const avg = plays > 0 ? (taps / plays).toFixed(2) : "—";
   const pit = pitcherId(state);
@@ -1537,6 +1589,15 @@ export default function App() {
         <div style={{ background: "#FDF3E7", borderBottom: `1px solid ${C.line}`, padding: "8px 16px", fontSize: 13, color: C.ink }}>
           {notice}
           <button onClick={() => setNotice("")} style={{ marginLeft: 8, background: "transparent", border: "none", color: C.sub, textDecoration: "underline", fontSize: 12 }}>閉じる</button>
+        </div>
+      )}
+
+      {amend && (
+        <div className="no-print" style={{ background: "#FDF3E7", borderBottom: `2px solid ${C.red}`, padding: "8px 16px", fontSize: 13 }}>
+          <b>訂正中：</b>{amend.label}
+          <div style={{ fontSize: 11, color: C.sub, marginTop: 2 }}>
+            下の盤面はこの打席の直前です。決定すると、この打席より後の記録は計算し直されます。
+          </div>
         </div>
       )}
 
@@ -1638,6 +1699,24 @@ export default function App() {
                 </div>
               </div>
             )}
+          </>
+        )}
+
+        {mode === "amend" && amendCurrent && (
+          <>
+            <div style={{ fontSize: 13, color: C.sub, marginBottom: 4 }}>いまの記録</div>
+            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>{amendCurrent}</div>
+            <div style={{ fontSize: 14, color: C.sub, marginBottom: 8 }}>正しい結果を入れ直してください</div>
+            <Btn onClick={() => setMode("zone")}>打った</Btn>
+            <div style={{ marginTop: 8 }}>
+              <Btn tone="warn" onClick={() => { setDraft(null); setMode("no-ball"); }}>打球以外</Btn>
+            </div>
+            <div style={{ fontSize: 11, color: C.dim, marginTop: 4 }}>
+              死球・振り逃げ・妨害など、打球のない結果
+            </div>
+            <div style={{ marginTop: 16 }}>
+              <Btn tone="ghost" onClick={endAmend}>訂正をやめる</Btn>
+            </div>
           </>
         )}
 
@@ -1920,7 +1999,16 @@ export default function App() {
         )}
       </div>
 
+      {/* 訂正中は、ほかの操作を出さない。盤面が過去のものなので、交代や巻き戻しを押すと食い違う */}
+      {amend && (
+        <div style={{ padding: "0 16px 12px" }}>
+          <Btn tone="ghost" onClick={undo}>1つ戻す</Btn>
+          <div style={{ fontSize: 11, color: C.dim, margin: "4px 0 8px" }}>{backTarget()}</div>
+        </div>
+      )}
+
       {/* 操作履歴 */}
+      {!amend && (
       <div style={{ padding: "0 16px 12px" }}>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
           <Btn tone="ghost" onClick={undo} disabled={mode === "pitch" && !events.length}>1つ戻す</Btn>
@@ -1930,20 +2018,54 @@ export default function App() {
         </div>
         <div style={{ fontSize: 11, color: C.dim, margin: "4px 0 8px" }}>{backTarget()}</div>
 
+        {/* 訂正で成立しなくなった記録（FR-36）。黙って捨てずに見せる */}
+        {issues.length > 0 && (
+          <div style={{ background: "#FDF3E7", border: `2px solid ${C.red}`, borderRadius: 8, padding: "8px 12px", marginBottom: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: C.red, marginBottom: 4 }}>
+              訂正のあと、記録と合わなくなったプレーが{issues.length}件あります
+            </div>
+            {issues.map((x, i) => (
+              <div key={i} style={{ fontSize: 12, padding: "4px 0", borderTop: i ? `1px dotted ${C.line}` : "none" }}>
+                <div>{x.text}</div>
+                {x.src != null && mode === "pitch" && (
+                  <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                    {canAmend(events, x.src)
+                      ? <SmallBtn onClick={() => startAmend(x.src, x.text.split("：")[0])}>この打席を訂正する</SmallBtn>
+                      : <SmallBtn tone="warn" onClick={() => voidEvent(x.src)}>このプレーを記録から外す</SmallBtn>}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         <div style={{ background: C.card, border: `1px solid ${C.line}`, borderRadius: 8, padding: "8px 12px", maxHeight: 190, overflowY: "auto" }}>
           {state.log.length === 0
             ? <div style={{ fontSize: 13, color: C.dim }}>まだ記録がありません。</div>
             : [...state.log].reverse().map((l, i) => {
               const can = l.src != null;
               const open = rewindTo === l.src && can;
+              const amendable = l.kind === "play" && canAmend(events, l.src) && mode === "pitch";
               return (
                 <div key={i} style={{ borderBottom: i === state.log.length - 1 ? "none" : `1px dotted ${C.line}` }}>
                   <div onClick={() => can && setRewindTo(open ? null : l.src)}
                     style={{ fontSize: 13, padding: "5px 0", color: l.pending ? C.red : C.ink, cursor: can ? "pointer" : "default" }}>
+                    {l.amended && <span style={{ fontSize: 10, color: C.red, border: `1px solid ${C.red}`, borderRadius: 4, padding: "0 4px", marginRight: 6 }}>訂正済み</span>}
                     {l.text}
                   </div>
                   {open && (
                     <div style={{ padding: "0 0 8px" }}>
+                      {amendable && (
+                        <div style={{ marginBottom: 8 }}>
+                          <button onClick={() => startAmend(l.src, l.text.replace(/（.*$/, "").replace(/ [^ ]*$/, "") + " の打席")}
+                            style={{ width: "100%", minHeight: 44, borderRadius: 8, background: C.ink, color: "#fff", border: `2px solid ${C.ink}`, fontSize: 14, fontWeight: 600 }}>
+                            この打席だけ訂正する
+                          </button>
+                          <div style={{ fontSize: 11, color: C.dim, marginTop: 4 }}>
+                            ほかの記録は消えません。この打席より後は計算し直されます
+                          </div>
+                        </div>
+                      )}
                       <button onClick={() => rewind(l.src)}
                         style={{ width: "100%", minHeight: 44, borderRadius: 8, background: C.card, color: C.red, border: `2px solid ${C.red}`, fontSize: 14, fontWeight: 600 }}>
                         ここから後の{events.length - l.src}件を取り消す
@@ -1958,7 +2080,7 @@ export default function App() {
             })}
         </div>
         <div style={{ fontSize: 11, color: C.dim, marginTop: 4 }}>
-          記録の行を押すと、そこまでまとめて戻せます
+          記録の行を押すと、その打席だけ訂正するか、そこまでまとめて戻せます
         </div>
 
         <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
@@ -1994,9 +2116,10 @@ export default function App() {
           {setup.endedAt ? `／終了 ${HHMM(setup.endedAt)}` : "／試合終了を押すと終了時刻を記録します"}
         </div>
         <div style={{ fontSize: 11, color: C.dim, marginTop: 6 }}>
-          イベント {events.length} 件 ／ 自動保存済み。閉じても続きから再開できます
+          イベント {events.length} 件 ／ {saveFailed ? "保存できていません" : "自動保存済み。閉じても続きから再開できます"}
         </div>
       </div>
+      )}
     </Shell>
   );
 }

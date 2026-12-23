@@ -11,8 +11,10 @@ test/rules.spec.js を作れ。
 【対象APIの契約】
   initialState(setup) -> state
   applyEvent(state, event) -> newState      // 純粋関数。state は変更しない
-  deriveState(events, setup) -> state        // resolve を反映してから畳み込む
-  stateBefore(events, setup, index) -> state // index 直前の盤面
+  deriveState(events, setup) -> state        // resolve と amend を反映してから畳み込む
+  stateBefore(events, setup, index) -> state // index 直前の盤面（あとから追記した resolve/amend も反映）
+  canAmend(events, index) -> boolean         // その位置の記録を訂正できるか（打席結果のみ）
+  effectiveEvent(events, index) -> event     // 確定・訂正を反映した、その位置のいまの記録
   questionFor(state, zone, result) -> {text, options} | null
   validateSub(state, sub) -> string | null   // null なら妥当
   inferSubKind(state, side, order) -> {kind, base?}
@@ -26,7 +28,8 @@ test/rules.spec.js を作れ。
     order:{away,home}, score:{away,home},
     lineup:{away:[slot], home:[slot]},
     pitchCount:{playerId:数}, halves:{playerId:['1表',...]},
-    plateAppearances:{playerId:数}, log:[{seq,src,inning,isTop,text,pending}],
+    plateAppearances:{playerId:数}, log:[{seq,src,inning,isTop,text,pending,amended?}],
+    issues:[{src,inning,isTop,text}],   // 訂正で盤面と合わなくなり反映できなかった記録
     seq, setup
   }
   slot  = { order, entries:[entry] }
@@ -39,14 +42,17 @@ test/rules.spec.js を作れ。
   | {t:'runner', from:0|1|2, reason, out:boolean}
   | {t:'sub',    side, order, num, position?, kind, base?, moves?}
   | {t:'resolve',target:イベント位置, result, answer?}
+  | {t:'amend',  target:イベント位置, event:{zone,result,moves,...}}   // 打席結果の差し替え
+  | {t:'amend',  target:イベント位置, void:true}                      // その記録を再生から外す
 
 【網羅すべき範囲】
   §7.1 第1層（制約）  : validateSub の全エラー条件、questionFor が返す options の中身
   §7.1 第2層（導出）  : 押し出し、打者走者の一塁到達、三塁走者の生還、
                         三振・四球のアウトと打者交代、3アウトでのイニング交代
-  §7.1 第3層（質問）  : 表の3行それぞれ
+  §7.1 第3層（質問）  : 表の2行それぞれ（走者が動いた理由は質問ではなく選択画面。表の下を参照）
   §5.1〜5.4          : FR-01〜FR-21 のうち『済』のもの
-  §6.1               : 過去イベントを書き換えないこと（resolve の追記で確定する）
+  §6.1               : 過去イベントを書き換えないこと（resolve・amend の追記で確定・訂正する）
+  FR-36              : 訂正後の再計算、後から追記した訂正が勝つこと、issues の検出、void
   不変性             : applyEvent が引数の state を変更しないこと
 
 【書き方】
